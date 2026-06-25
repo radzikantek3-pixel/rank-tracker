@@ -2,7 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const mimeTypes = {
   ".html": "text/html; charset=UTF-8",
@@ -17,9 +17,26 @@ const mimeTypes = {
 };
 
 const server = http.createServer((req, res) => {
-  const requestedUrl = req.url === "/" ? "/index.html" : req.url;
-  const safePath = path.normalize(decodeURIComponent(requestedUrl)).replace(/^(\.\.[/\\])+/, "");
-  const filePath = path.join(__dirname, safePath);
+  let requestedPath;
+
+  try {
+    requestedPath = decodeURIComponent(new URL(req.url, `http://localhost:${PORT}`).pathname);
+  } catch (error) {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=UTF-8" });
+    res.end("Nieprawidlowy adres.");
+    return;
+  }
+
+  const requestedFile = requestedPath === "/" ? "/index.html" : requestedPath;
+  const filePath = path.resolve(__dirname, `.${requestedFile}`);
+  const relativePath = path.relative(__dirname, filePath);
+
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=UTF-8" });
+    res.end("Brak dostepu.");
+    return;
+  }
+
   const extension = path.extname(filePath).toLowerCase();
 
   fs.readFile(filePath, (error, content) => {
@@ -32,6 +49,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": mimeTypes[extension] || "application/octet-stream" });
     res.end(content);
   });
+});
+
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(`Port ${PORT} jest juz zajety. Ustaw inny port, np. $env:PORT=3001; npm start`);
+    return;
+  }
+
+  console.error("Nie udalo sie uruchomic serwera:", error.message);
 });
 
 server.listen(PORT, () => {
